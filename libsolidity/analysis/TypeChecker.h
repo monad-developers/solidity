@@ -191,20 +191,19 @@ private:
 			return m_currentSourceUnit;
 	}
 
-	/// MemberAccess visitor helpers:
-	///
+	// MemberAccess visitor helpers:
+
 	/// Resolves overloaded functions by filtering out inapplicable candidates based on the provided arguments
-	/// and the object type of the expression. This process ensures that only valid functions from the given set
-	/// of possible members remain, based on argument compatibility and type constraints.
+	/// and the type of the owning object.
 	/// Reports an error in case of ambiguity or failure to resolve.
 	std::optional<MemberList::Member> resolveOverloads(MemberAccess const& _memberAccess) const;
 
-	/// Handles errors related to accessing unresolved members.
-	/// Collects and processes errors for member access operations where the member could not be resolved.
+	/// Uses heuristics to determine the cause of unresolved member access and
+	/// produce a more specific and helpful error.
 	/// @param _memberAccess The member access expression where the unresolved member access occurred.
 	/// @param _possibleMemberCountBeforeOverloading The initial count of possible members before overloading resolution.
-	/// @returns error id and error message.
-	std::pair<langutil::ErrorId, std::string>  diagnoseUnresolvedMemberAccess(
+	/// @returns error ID and error message.
+	std::pair<langutil::ErrorId, std::string> diagnoseUnresolvedMemberAccess(
 		MemberAccess const& _memberAccess,
 		size_t _possibleMemberCountBeforeOverloading
 	) const;
