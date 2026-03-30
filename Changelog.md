@@ -13,6 +13,7 @@ Compiler Features:
 * Metadata: Store the state of the experimental mode in JSON and CBOR metadata. In CBOR this broadens the meaning of the existing `experimental` field, which used to indicate only the presence of certain experimental pragmas in the source.
 * Standard JSON Interface: Introduce `settings.experimental` setting required for enabling the experimental mode.
 * Yul Optimizer: Improve performance of control flow side effects collector and function references resolver.
+* Yul Optimizer: Fix O(n²) performance in ``VarNameCleaner`` when many variables share the same base name.
 
 Bugfixes:
 * Yul: Fix incorrect serialization of Yul object names containing double quotes and escape sequences, producing output that could not be parsed as valid Yul.
