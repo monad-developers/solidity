@@ -3090,14 +3090,13 @@ void TypeChecker::endVisit(NewExpression const& _newExpression)
 	}
 }
 
-std::optional<MemberList::Member> TypeChecker::resolveOverloads(MemberAccess const& _memberAccess) const
+MemberList::Member TypeChecker::resolveOverloads(MemberAccess const& _memberAccess) const
 {
-	auto& accessedMemberAnnotation = _memberAccess.annotation();
 	Type const* owningObjectType = type(_memberAccess.expression());
 	ASTString const& memberName = _memberAccess.memberName();
 
 	// Retrieve the types of the arguments if this is used to call a function.
-	auto const& arguments = accessedMemberAnnotation.arguments;
+	auto const& arguments = _memberAccess.annotation().arguments;
 	MemberList::MemberMap possibleMembers = owningObjectType->members(currentDefinitionScope()).membersByName(memberName);
 	size_t const possibleMemberCountBeforeOverloading = possibleMembers.size();
 	if (possibleMemberCountBeforeOverloading >= 2 && arguments)
@@ -3135,7 +3134,7 @@ std::optional<MemberList::Member> TypeChecker::resolveOverloads(MemberAccess con
 std::pair<ErrorId, std::string> TypeChecker::diagnoseUnresolvedMemberAccess(
 	MemberAccess const& _memberAccess,
 	size_t const _possibleMemberCountBeforeOverloading
-) const
+) const noexcept
 {
 	Type const* owningObjectType = type(_memberAccess.expression());
 	ASTString const& memberName = _memberAccess.memberName();
@@ -3223,7 +3222,7 @@ std::pair<ErrorId, std::string> TypeChecker::diagnoseUnresolvedMemberAccess(
 
 void TypeChecker::checkAccessedMemberFunction(MemberAccess const& _memberAccess) const
 {
-	auto accessedMemberFunctionType = dynamic_cast<FunctionType const*>(_memberAccess.annotation().type);
+	auto const* accessedMemberFunctionType = dynamic_cast<FunctionType const*>(type(_memberAccess));
 	solAssert(accessedMemberFunctionType, "Expected function type.");
 
 	Type const* owningObjectType = type(_memberAccess.expression());
@@ -3252,8 +3251,7 @@ void TypeChecker::checkAccessedMemberFunction(MemberAccess const& _memberAccess)
 
 	if (
 		accessedMemberFunctionType->kind() == FunctionType::Kind::ArrayPush &&
-		_memberAccess.annotation().arguments &&
-		(*_memberAccess.annotation().arguments).numArguments() > 0 &&
+		_memberAccess.annotation().arguments.value().numArguments() > 0 &&
 		owningObjectType->containsNestedMapping()
 	)
 		m_errorReporter.typeError(
@@ -3284,23 +3282,21 @@ bool TypeChecker::visit(MemberAccess const& _memberAccess)
 
 	// TODO: This should be probably deprecated.
 	_memberAccess.annotation().isConstant = false;
-	auto const possibleMember = resolveOverloads(_memberAccess);
-	if (!possibleMember.has_value())
-		return false;
+	MemberList::Member const possibleMember = resolveOverloads(_memberAccess);
 
-	_memberAccess.annotation().referencedDeclaration = (*possibleMember).declaration;
-	_memberAccess.annotation().type = (*possibleMember).type;
+	_memberAccess.annotation().referencedDeclaration = possibleMember.declaration;
+	_memberAccess.annotation().type = possibleMember.type;
 
 	// Lookup type required to find the function declaration.
 	VirtualLookup requiredLookup = VirtualLookup::Static;
 
-	if (auto const* accessedMemberFunctionType = dynamic_cast<FunctionType const*>(_memberAccess.annotation().type))
+	if (auto const* accessedMemberFunctionType = dynamic_cast<FunctionType const*>(type(_memberAccess)))
 	{
 		// Update required lookup
 		if (!accessedMemberFunctionType->hasBoundFirstArgument())
-			if (auto owningObjectTypeType = dynamic_cast<TypeType const*>(owningObjectType))
+			if (auto const* owningObjectTypeType = dynamic_cast<TypeType const*>(owningObjectType))
 			{
-				auto owningObjectContractType = dynamic_cast<ContractType const*>(owningObjectTypeType->actualType());
+				auto const* owningObjectContractType = dynamic_cast<ContractType const*>(owningObjectTypeType->actualType());
 				if (owningObjectContractType && owningObjectContractType->isSuper())
 					requiredLookup = VirtualLookup::Super;
 			}
@@ -3318,18 +3314,18 @@ bool TypeChecker::visit(MemberAccess const& _memberAccess)
 	case Type::Category::Function:
 	{
 		if (
-			auto const* expressionObjectFunctionType = static_cast<FunctionType const*>(owningObjectType);
-			expressionObjectFunctionType->hasDeclaration() &&
+			auto const* owningnObjectFunctionType = static_cast<FunctionType const*>(owningObjectType);
+			owningnObjectFunctionType->hasDeclaration() &&
 			memberName == "selector"
 		)
 		{
-			if (dynamic_cast<FunctionDefinition const*>(&expressionObjectFunctionType->declaration()))
+			if (dynamic_cast<FunctionDefinition const*>(&owningnObjectFunctionType->declaration()))
 			{
-				if (auto const* memberAccessParent = dynamic_cast<MemberAccess const*>(&_memberAccess.expression()))
+				if (auto const* parentMemberAccess = dynamic_cast<MemberAccess const*>(&_memberAccess.expression()))
 				{
-					bool isPure = *memberAccessParent->expression().annotation().isPure;
+					bool isPure = *parentMemberAccess->expression().annotation().isPure;
 					// Accessing a function selector using `super|this.f.selector`.
-					if (auto const* exprInt = dynamic_cast<Identifier const*>(&memberAccessParent->expression()))
+					if (auto const* exprInt = dynamic_cast<Identifier const*>(&parentMemberAccess->expression()))
 						if (exprInt->name() == "this" || exprInt->name() == "super")
 							isPure = true;
 
@@ -3339,43 +3335,41 @@ bool TypeChecker::visit(MemberAccess const& _memberAccess)
 			// In case of event or error definition, the selector is always compile-time constant, as it can be
 			// a keccak256 hash of the event signature or a function selector in case of an error.
 			else if (
-				dynamic_cast<EventDefinition const*>(&expressionObjectFunctionType->declaration()) ||
-				dynamic_cast<ErrorDefinition const*>(&expressionObjectFunctionType->declaration())
+				dynamic_cast<EventDefinition const*>(&owningnObjectFunctionType->declaration()) ||
+				dynamic_cast<ErrorDefinition const*>(&owningnObjectFunctionType->declaration())
 			)
 				_memberAccess.annotation().isPure = true;
 		}
+
+		_memberAccess.annotation().isLValue = false;
 		break;
 	}
 	case Type::Category::TypeType:
 	{
 		// TODO some members might be pure, but for example `address(0x123).balance` is not pure
 		// although every subexpression is, so leaving this limited for now.
-		auto const* expressionObjectTypeType = static_cast<TypeType const*>(owningObjectType);
-		switch (expressionObjectTypeType->actualType()->category())
+		auto const* owningObjectTypeType = static_cast<TypeType const*>(owningObjectType);
+		switch (owningObjectTypeType->actualType()->category())
 		{
 		case Type::Category::Array:
 		{
 			// `concat` purity depends also on its arguments, but this is checked later, in visit(FunctionCall...)
 			// This covers `bytes.concat` and `string.concat`.
-			if (
-				auto const* funcType = dynamic_cast<FunctionType const*>(_memberAccess.annotation().type);
-				funcType &&
-				(
-					funcType->kind() == FunctionType::Kind::StringConcat ||
-					funcType->kind() == FunctionType::Kind::BytesConcat
-				)
-			)
-				_memberAccess.annotation().isPure = true;
-			else
-				solAssert(false, "Impossible function type for array TypeType ");
+			auto const* accessedMemberFunctionType = dynamic_cast<FunctionType const*>(type(_memberAccess));
+			solAssert(accessedMemberFunctionType && (
+				accessedMemberFunctionType->kind() == FunctionType::Kind::StringConcat ||
+				accessedMemberFunctionType->kind() == FunctionType::Kind::BytesConcat
+			));
 
+			_memberAccess.annotation().isPure = true;
+			_memberAccess.annotation().isLValue = false;
 			break;
 		}
 		case Type::Category::Contract:
 		{
 			_memberAccess.annotation().isLValue = _memberAccess.annotation().referencedDeclaration->isLValue();
 			if (
-				auto const* accessedMemberFunctionType = dynamic_cast<FunctionType const*>(_memberAccess.annotation().type);
+				auto const* accessedMemberFunctionType = dynamic_cast<FunctionType const*>(type(_memberAccess));
 				accessedMemberFunctionType &&
 				accessedMemberFunctionType->kind() == FunctionType::Kind::Declaration
 			)
@@ -3385,6 +3379,7 @@ bool TypeChecker::visit(MemberAccess const& _memberAccess)
 		case Type::Category::Enum:
 		case Type::Category::UserDefinedValueType:
 			_memberAccess.annotation().isPure = true;
+			_memberAccess.annotation().isLValue = false;
 			break;
 		// Empty cases.
 		case Type::Category::Address:
@@ -3404,15 +3399,16 @@ bool TypeChecker::visit(MemberAccess const& _memberAccess)
 		case Type::Category::Magic:
 		case Type::Category::Module:
 		case Type::Category::InaccessibleDynamic:
+			_memberAccess.annotation().isLValue = false;
 			break;
 		}
 		break;
 	}
 	case Type::Category::Magic:
 	{
-		auto const* expressionObjectMagicType = static_cast<MagicType const*>(owningObjectType);
+		auto const* owningObjectMagicType = static_cast<MagicType const*>(owningObjectType);
 
-		switch (expressionObjectMagicType->kind())
+		switch (owningObjectMagicType->kind())
 		{
 		case MagicType::Kind::Block:
 		{
@@ -3456,7 +3452,7 @@ bool TypeChecker::visit(MemberAccess const& _memberAccess)
 			if (memberName == "creationCode" || memberName == "runtimeCode")
 			{
 				_memberAccess.annotation().isPure = true;
-				ContractType const& accessedContractType = dynamic_cast<ContractType const&>(*expressionObjectMagicType->typeArgument());
+				ContractType const& accessedContractType = dynamic_cast<ContractType const&>(*owningObjectMagicType->typeArgument());
 				solAssert(!accessedContractType.isSuper(), "");
 				if (
 					memberName == "runtimeCode" &&
@@ -3467,7 +3463,8 @@ bool TypeChecker::visit(MemberAccess const& _memberAccess)
 						_memberAccess.location(),
 						"\"runtimeCode\" is not available for contracts containing immutable variables."
 					);
-			} else if (
+			}
+			else if (
 				memberName == "name" ||
 				memberName == "interfaceId" ||
 				memberName == "min" ||
@@ -3482,10 +3479,13 @@ bool TypeChecker::visit(MemberAccess const& _memberAccess)
 		case MagicType::Kind::Error:
 			break;
 		}
+
+		_memberAccess.annotation().isLValue = false;
 		break;
 	}
 	case Type::Category::Module:
 		_memberAccess.annotation().isPure = *_memberAccess.expression().annotation().isPure;
+		_memberAccess.annotation().isLValue = false;
 		break;
 	case Type::Category::Address:
 		if (memberName == "codehash" && !m_evmVersion.hasExtCodeHash())
@@ -3494,6 +3494,7 @@ bool TypeChecker::visit(MemberAccess const& _memberAccess)
 				_memberAccess.location(),
 				"\"codehash\" is not supported by the VM version."
 			);
+		_memberAccess.annotation().isLValue = false;
 		break;
 	// Empty cases.
 	case Type::Category::Integer:
@@ -3511,11 +3512,11 @@ bool TypeChecker::visit(MemberAccess const& _memberAccess)
 	case Type::Category::Mapping:
 	case Type::Category::Modifier:
 	case Type::Category::InaccessibleDynamic:
+		_memberAccess.annotation().isLValue = false;
 		break;
 	}
 
-	if (!_memberAccess.annotation().isLValue.set())
-		_memberAccess.annotation().isLValue = false;
+	solAssert(_memberAccess.annotation().isLValue.set());
 
 	// TODO: Leave it for now, but it should be moved to TypeType -> Contract case.
 	// We do not want to change the logic in refactor PR.

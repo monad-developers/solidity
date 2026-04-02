@@ -196,7 +196,7 @@ private:
 	/// Resolves overloaded functions by filtering out inapplicable candidates based on the provided arguments
 	/// and the type of the owning object.
 	/// Reports an error in case of ambiguity or failure to resolve.
-	std::optional<MemberList::Member> resolveOverloads(MemberAccess const& _memberAccess) const;
+	MemberList::Member resolveOverloads(MemberAccess const& _memberAccess) const;
 
 	/// Uses heuristics to determine the cause of unresolved member access and
 	/// produce a more specific and helpful error.
@@ -206,7 +206,7 @@ private:
 	std::pair<langutil::ErrorId, std::string> diagnoseUnresolvedMemberAccess(
 		MemberAccess const& _memberAccess,
 		size_t _possibleMemberCountBeforeOverloading
-	) const;
+	) const noexcept;
 
 	/// Validates access to a member function of a given type, ensuring that the invocation
 	/// is consistent with the expected types and semantics. Reports errors and warnings
