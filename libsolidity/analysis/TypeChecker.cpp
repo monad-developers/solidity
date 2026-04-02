@@ -3309,17 +3309,19 @@ bool TypeChecker::visit(MemberAccess const& _memberAccess)
 	switch (owningObjectType->category())
 	{
 	case Type::Category::Struct:
-		_memberAccess.annotation().isLValue = !static_cast<StructType const*>(owningObjectType)->dataStoredIn(DataLocation::CallData);
+	{
+		auto const* owningObjectStructType = dynamic_cast<StructType const*>(owningObjectType);
+		_memberAccess.annotation().isLValue = !owningObjectStructType->dataStoredIn(DataLocation::CallData);
 		break;
+	}
 	case Type::Category::Function:
 	{
-		if (
-			auto const* owningnObjectFunctionType = static_cast<FunctionType const*>(owningObjectType);
-			owningnObjectFunctionType->hasDeclaration() &&
-			memberName == "selector"
-		)
+		auto const* owningObjectFunctionType = dynamic_cast<FunctionType const*>(owningObjectType);
+		solAssert(owningObjectFunctionType);
+
+		if (owningObjectFunctionType->hasDeclaration() && memberName == "selector")
 		{
-			if (dynamic_cast<FunctionDefinition const*>(&owningnObjectFunctionType->declaration()))
+			if (dynamic_cast<FunctionDefinition const*>(&owningObjectFunctionType->declaration()))
 			{
 				if (auto const* parentMemberAccess = dynamic_cast<MemberAccess const*>(&_memberAccess.expression()))
 				{
@@ -3335,8 +3337,8 @@ bool TypeChecker::visit(MemberAccess const& _memberAccess)
 			// In case of event or error definition, the selector is always compile-time constant, as it can be
 			// a keccak256 hash of the event signature or a function selector in case of an error.
 			else if (
-				dynamic_cast<EventDefinition const*>(&owningnObjectFunctionType->declaration()) ||
-				dynamic_cast<ErrorDefinition const*>(&owningnObjectFunctionType->declaration())
+				dynamic_cast<EventDefinition const*>(&owningObjectFunctionType->declaration()) ||
+				dynamic_cast<ErrorDefinition const*>(&owningObjectFunctionType->declaration())
 			)
 				_memberAccess.annotation().isPure = true;
 		}
@@ -3348,7 +3350,9 @@ bool TypeChecker::visit(MemberAccess const& _memberAccess)
 	{
 		// TODO some members might be pure, but for example `address(0x123).balance` is not pure
 		// although every subexpression is, so leaving this limited for now.
-		auto const* owningObjectTypeType = static_cast<TypeType const*>(owningObjectType);
+		auto const* owningObjectTypeType = dynamic_cast<TypeType const*>(owningObjectType);
+		solAssert(owningObjectTypeType);
+
 		switch (owningObjectTypeType->actualType()->category())
 		{
 		case Type::Category::Array:
@@ -3381,7 +3385,6 @@ bool TypeChecker::visit(MemberAccess const& _memberAccess)
 			_memberAccess.annotation().isPure = true;
 			_memberAccess.annotation().isLValue = false;
 			break;
-		// Empty cases.
 		case Type::Category::Address:
 		case Type::Category::Integer:
 		case Type::Category::RationalNumber:
@@ -3407,6 +3410,7 @@ bool TypeChecker::visit(MemberAccess const& _memberAccess)
 	case Type::Category::Magic:
 	{
 		auto const* owningObjectMagicType = static_cast<MagicType const*>(owningObjectType);
+		solAssert(owningObjectMagicType);
 
 		switch (owningObjectMagicType->kind())
 		{
@@ -3496,7 +3500,6 @@ bool TypeChecker::visit(MemberAccess const& _memberAccess)
 			);
 		_memberAccess.annotation().isLValue = false;
 		break;
-	// Empty cases.
 	case Type::Category::Integer:
 	case Type::Category::RationalNumber:
 	case Type::Category::StringLiteral:
