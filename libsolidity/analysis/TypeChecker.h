@@ -206,7 +206,7 @@ private:
 	std::pair<langutil::ErrorId, std::string> diagnoseUnresolvedMemberAccess(
 		MemberAccess const& _memberAccess,
 		size_t _possibleMemberCountBeforeOverloading
-	) const noexcept;
+	) const;
 
 	/// Validates access to a member function of a given type, ensuring that the invocation
 	/// is consistent with the expected types and semantics. Reports errors and warnings

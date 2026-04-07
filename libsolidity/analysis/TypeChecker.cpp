@@ -37,8 +37,6 @@
 #include <libsolutil/StringUtils.h>
 #include <libsolutil/Views.h>
 
-#include <boost/algorithm/string/predicate.hpp>
-
 #include <fmt/format.h>
 
 #include <range/v3/algorithm/count_if.hpp>
@@ -3123,9 +3121,12 @@ MemberList::Member TypeChecker::resolveOverloads(MemberAccess const& _memberAcce
 		m_errorReporter.fatalTypeError(
 			6675_error,
 			_memberAccess.location(),
-			"Member \"" + memberName + "\" not unique "
-			"after argument-dependent lookup in " + owningObjectType->humanReadableName() +
-			(memberName == "value" ? " - did you forget the \"payable\" modifier?" : ".")
+			fmt::format(
+				R"(Member "{}" not unique after argument-dependent lookup in {}{})",
+				memberName,
+				owningObjectType->humanReadableName(),
+				memberName == "value" ? R"( - did you forget the "payable" modifier?)" : "."
+			)
 		);
 
 	return possibleMembers.front();
@@ -3134,7 +3135,7 @@ MemberList::Member TypeChecker::resolveOverloads(MemberAccess const& _memberAcce
 std::pair<ErrorId, std::string> TypeChecker::diagnoseUnresolvedMemberAccess(
 	MemberAccess const& _memberAccess,
 	size_t const _possibleMemberCountBeforeOverloading
-) const noexcept
+) const
 {
 	Type const* owningObjectType = type(_memberAccess.expression());
 	ASTString const& memberName = _memberAccess.memberName();
@@ -3149,13 +3150,19 @@ std::pair<ErrorId, std::string> TypeChecker::diagnoseUnresolvedMemberAccess(
 		if (!storageType->members(currentDefinitionScope()).membersByName(memberName).empty())
 			return {
 				4994_error,
-				"Member \"" + memberName + "\" is not available in " + owningObjectType->humanReadableName() +
-				" outside of storage."
+				fmt::format(
+					R"(Member "{}" is not available in {} outside of storage.)",
+					memberName,
+					owningObjectType->humanReadableName()
+				)
 			};
 	}
 
-	std::string errorMsg = "Member \"" + memberName + "\" not found or not visible "
-		"after argument-dependent lookup in " + owningObjectType->humanReadableName() + ".";
+	std::string errorMsg = fmt::format(
+		R"(Member "{}" not found or not visible after argument-dependent lookup in {}.)",
+		memberName,
+		owningObjectType->humanReadableName()
+	);
 
 	if (auto const* funType = dynamic_cast<FunctionType const*>(owningObjectType))
 	{
@@ -3166,8 +3173,10 @@ std::pair<ErrorId, std::string> TypeChecker::diagnoseUnresolvedMemberAccess(
 			if (funType->kind() == FunctionType::Kind::Creation)
 				return {
 					8827_error,
-					"Constructor for " + t.front()->humanReadableName() +
-					" must be payable for member \"value\" to be available."
+					fmt::format(
+						R"(Constructor for {} must be payable for member "value" to be available.)",
+						t.front()->humanReadableName()
+					)
 				};
 			else if (
 				funType->kind() == FunctionType::Kind::DelegateCall ||
@@ -3175,10 +3184,10 @@ std::pair<ErrorId, std::string> TypeChecker::diagnoseUnresolvedMemberAccess(
 			)
 				return {
 					8477_error,
-					"Member \"value\" is not allowed in delegated calls due to \"msg.value\" persisting."
+					R"(Member "value" is not allowed in delegated calls due to "msg.value" persisting.)"
 				};
 			else
-				return {8820_error, "Member \"value\" is only available for payable functions."};
+				return {8820_error, R"(Member "value" is only available for payable functions.)"};
 		}
 		else if (
 			t.size() == 1 && (
@@ -3195,7 +3204,11 @@ std::pair<ErrorId, std::string> TypeChecker::diagnoseUnresolvedMemberAccess(
 			{
 				auto const* var = dynamic_cast<Identifier const*>(&_memberAccess.expression());
 				std::string varName = var ? var->name() : "...";
-				errorMsg += " Use \"address(" + varName + ")." + memberName + "\" to access this address member.";
+				errorMsg += fmt::format(
+					R"( Use "address({}).{}" to access this address member.)",
+					varName,
+					memberName
+				);
 				return {3125_error, errorMsg};
 			}
 	}
@@ -3209,10 +3222,13 @@ std::pair<ErrorId, std::string> TypeChecker::diagnoseUnresolvedMemberAccess(
 				"Expected address not-payable as members were not found"
 			);
 
-			return {9862_error, fmt::format(
-				R"("send" and "transfer" are only available for objects of type "address payable", not "{}".)",
-				owningObjectType->humanReadableName()
-			)};
+			return {
+				9862_error,
+				fmt::format(
+					R"("send" and "transfer" are only available for objects of type "address payable", not "{}".)",
+					owningObjectType->humanReadableName()
+				)
+			};
 		}
 	}
 
@@ -3233,9 +3249,12 @@ void TypeChecker::checkAccessedMemberFunction(MemberAccess const& _memberAccess)
 	solAssert(
 		!accessedMemberFunctionType->hasBoundFirstArgument() ||
 		owningObjectType->isImplicitlyConvertibleTo(*accessedMemberFunctionType->selfType()),
-		"Function \"" + memberName + "\" cannot be called on an object of type " +
-		owningObjectType->humanReadableName() +
-		" (expected " + accessedMemberFunctionType->selfType()->humanReadableName() + ")."
+		fmt::format(
+			R"(Function "{}" cannot be called on an object of type {} (expected {}).)",
+			memberName,
+			owningObjectType->humanReadableName(),
+			accessedMemberFunctionType->selfType()->humanReadableName()
+		)
 	);
 
 	if (
@@ -3246,7 +3265,11 @@ void TypeChecker::checkAccessedMemberFunction(MemberAccess const& _memberAccess)
 		m_errorReporter.typeError(
 			1621_error,
 			_memberAccess.location(),
-			"Using \"." + memberName + "(...)\" is deprecated. Use \"{" + memberName + ": ...}\" instead."
+			fmt::format(
+				R"abc(Using ".{}(...)" is deprecated. Use "{{{}: ...}}" instead.)abc",
+				memberName,
+				memberName
+			)
 		);
 
 	if (
@@ -3268,7 +3291,7 @@ void TypeChecker::checkAccessedMemberFunction(MemberAccess const& _memberAccess)
 			9207_error,
 			_memberAccess.location(),
 			fmt::format(
-				"'{}' is deprecated and scheduled for removal. Use 'call{{value: <amount>}}(\"\")' instead.",
+				R"('{}' is deprecated and scheduled for removal. Use 'call{{value: <amount>}}("")' instead.)",
 				accessedMemberFunctionType->kind() == FunctionType::Kind::Send ? "send" : "transfer"
 			)
 		);
@@ -3311,6 +3334,7 @@ bool TypeChecker::visit(MemberAccess const& _memberAccess)
 	case Type::Category::Struct:
 	{
 		auto const* owningObjectStructType = dynamic_cast<StructType const*>(owningObjectType);
+		solAssert(owningObjectStructType);
 		_memberAccess.annotation().isLValue = !owningObjectStructType->dataStoredIn(DataLocation::CallData);
 		break;
 	}
@@ -3409,7 +3433,7 @@ bool TypeChecker::visit(MemberAccess const& _memberAccess)
 	}
 	case Type::Category::Magic:
 	{
-		auto const* owningObjectMagicType = static_cast<MagicType const*>(owningObjectType);
+		auto const* owningObjectMagicType = dynamic_cast<MagicType const*>(owningObjectType);
 		solAssert(owningObjectMagicType);
 
 		switch (owningObjectMagicType->kind())
@@ -3420,31 +3444,31 @@ bool TypeChecker::visit(MemberAccess const& _memberAccess)
 				m_errorReporter.typeError(
 					3081_error,
 					_memberAccess.location(),
-					"\"chainid\" is not supported by the VM version."
+					R"("chainid" is not supported by the VM version.)"
 				);
 			else if (memberName == "basefee" && !m_evmVersion.hasBaseFee())
 				m_errorReporter.typeError(
 					5921_error,
 					_memberAccess.location(),
-					"\"basefee\" is not supported by the VM version."
+					R"("basefee" is not supported by the VM version.)"
 				);
 			else if (memberName == "blobbasefee" && !m_evmVersion.hasBlobBaseFee())
 				m_errorReporter.typeError(
 					1006_error,
 					_memberAccess.location(),
-					"\"blobbasefee\" is not supported by the VM version."
+					R"("blobbasefee" is not supported by the VM version.)"
 				);
 			else if (memberName == "prevrandao" && !m_evmVersion.hasPrevRandao())
 				m_errorReporter.warning(
 					9432_error,
 					_memberAccess.location(),
-					"\"prevrandao\" is not supported by the VM version and will be treated as \"difficulty\"."
+					R"("prevrandao" is not supported by the VM version and will be treated as "difficulty".)"
 				);
 			else if (memberName == "difficulty" && m_evmVersion.hasPrevRandao())
 				m_errorReporter.warning(
 					8417_error,
 					_memberAccess.location(),
-					"Since the VM version paris, \"difficulty\" was replaced by \"prevrandao\", which now returns a random number based on the beacon chain."
+					R"(Since the VM version paris, "difficulty" was replaced by "prevrandao", which now returns a random number based on the beacon chain.)"
 				);
 			break;
 		}
@@ -3465,7 +3489,7 @@ bool TypeChecker::visit(MemberAccess const& _memberAccess)
 					m_errorReporter.typeError(
 						9274_error,
 						_memberAccess.location(),
-						"\"runtimeCode\" is not available for contracts containing immutable variables."
+						R"("runtimeCode" is not available for contracts containing immutable variables.)"
 					);
 			}
 			else if (
@@ -3496,7 +3520,7 @@ bool TypeChecker::visit(MemberAccess const& _memberAccess)
 			m_errorReporter.typeError(
 				7598_error,
 				_memberAccess.location(),
-				"\"codehash\" is not supported by the VM version."
+				R"("codehash" is not supported by the VM version.)"
 			);
 		_memberAccess.annotation().isLValue = false;
 		break;
