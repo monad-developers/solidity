@@ -39,10 +39,16 @@ namespace detail
 /// provide a lower bound for the slot distribution.
 struct Target
 {
-	Target(StackData const& _args, LivenessAnalysis::LivenessData const& _liveOut, std::size_t _targetSize);
+	Target(
+		StackData const& _args,
+		LivenessAnalysis::LivenessData const& _liveOut,
+		std::size_t _targetSize,
+		SpilledVariables const* _spilledVariables = nullptr
+	);
 
 	StackData const& args;
 	LivenessAnalysis::LivenessData const& liveOut;
+	SpilledVariables const* const spilledVariables;
 	std::size_t const size;
 	std::size_t const tailSize;
 	boost::container::flat_map<StackSlot, size_t> minCount;
@@ -155,8 +161,11 @@ public:
 		std::size_t _targetStackSize
 	)
 	{
-		detail::Target const target(_args, _liveOut, _targetStackSize);
-		yulAssert(_liveOut.size() <= target.size, "not enough tail space");
+		detail::Target const target(_args, _liveOut, _targetStackSize, _stack.spilledVariables());
+		// If the caller has wired up a spill set, the shuffler can reduce the effective liveOut
+		// size by spilling; otherwise the liveOut must fit into the target up front.
+		if (!_stack.spilledVariables())
+			yulAssert(_liveOut.size() <= target.size, "not enough tail space");
 		{
 			// check that all required values are on stack
 			detail::State const state(_stack.data(), target, ReachableStackDepth);
@@ -268,6 +277,21 @@ private:
 		// stack size and pop something that we don't need so we make space to dup/push stuff within target size
 		if (shrinkStack(_stack, _state))
 			return {StackShufflerResult::Status::Continue};
+
+		// if we couldn't shrink the stack we surface this failed state as stack too deep
+		for (StackOffset const offset: _state.stackRange() | ranges::views::reverse)
+		{
+			Slot const& candidate = _stack[offset];
+			if (
+				candidate.isValueID() &&
+				!candidate.isLiteralValueID() &&
+				(
+					!_stack.spilledVariables() ||
+					!_stack.spilledVariables()->contains(candidate.valueID())
+				)
+			)
+				return {StackShufflerResult::Status::StackTooDeep, candidate};
+		}
 
 		yulAssert(false, "reached final and forbidden state");
 	}
@@ -805,7 +829,7 @@ private:
 			}
 			else
 			{
-				if (_stack.isBeyondSwapRange(*depth))
+				if (_stack.isBeyondSwapRange(*depth) && !_stack.canBeFreelyGenerated(_state.targetArg(offset)))
 					return _stack.depthToOffset(*depth);
 			}
 		}
@@ -823,7 +847,7 @@ private:
 				std::optional<StackDepth> depth = _stack.findSlotDepth(slotAtOffset);
 				// it must exist
 				yulAssert(depth);
-				if (!_stack.dupReachable(*depth))
+				if (!_stack.dupReachable(*depth) && !_stack.canBeFreelyGenerated(slotAtOffset))
 					return _stack.depthToOffset(*depth);
 			}
 		}

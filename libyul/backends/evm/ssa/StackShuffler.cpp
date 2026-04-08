@@ -24,18 +24,33 @@
 using namespace solidity::yul::ssa;
 using namespace solidity::yul::ssa::detail;
 
-Target::Target(StackData const& _args, LivenessAnalysis::LivenessData const& _liveOut, std::size_t const _targetSize):
+Target::Target(
+	StackData const& _args,
+	LivenessAnalysis::LivenessData const& _liveOut,
+	std::size_t const _targetSize,
+	SpilledVariables const* _spilledVariables
+):
 	args(_args),
 	liveOut(_liveOut),
+	spilledVariables(_spilledVariables),
 	size(_targetSize),
 	tailSize(_targetSize - _args.size())
 {
+	// Spilled values can be materialized on demand, so they contribute no stack-distribution
+	// requirement and must not count toward minCount (otherwise the shuffler would chase a
+	// deficit it can't resolve on stack).
+	auto const isSpilled = [_spilledVariables](SSACFG::ValueId const _id)
+	{
+		return _spilledVariables && _spilledVariables->contains(_id);
+	};
+
 	minCount.reserve(_args.size() + _liveOut.size());
 	for (auto const& arg: _args)
-		if (!arg.isJunk())
+		if (!arg.isJunk() && !(arg.isValueID() && isSpilled(arg.valueID())))
 			++minCount[arg];
-	for (auto const& _liveValueId: _liveOut | ranges::views::keys)
-		++minCount[StackSlot::makeValueID(_liveValueId)];
+	for (auto const& liveValueId: _liveOut | ranges::views::keys)
+		if (!isSpilled(liveValueId))
+			++minCount[StackSlot::makeValueID(liveValueId)];
 }
 
 State::State(StackData const& _stackData, Target const& _target, std::size_t const _reachableStackDepth):
@@ -125,7 +140,10 @@ bool State::requiredInArgs(StackSlot const& _slot) const
 
 bool State::requiredInTail(StackSlot const& _slot) const
 {
-	return _slot.isValueID() && m_target.liveOut.contains(_slot.valueID());
+	if (!_slot.isValueID() || !m_target.liveOut.contains(_slot.valueID()))
+		return false;
+	// Spilled values can be rematerialized, so they need not occupy a tail slot.
+	return !m_target.spilledVariables || !m_target.spilledVariables->contains(_slot.valueID());
 }
 
 bool State::offsetInTargetArgsRegion(StackOffset const _offset) const
