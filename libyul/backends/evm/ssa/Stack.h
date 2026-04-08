@@ -25,6 +25,7 @@
 #include <range/v3/view/reverse.hpp>
 
 #include <cstdint>
+#include <map>
 #include <type_traits>
 
 namespace solidity::yul
@@ -129,6 +130,7 @@ static_assert(std::is_standard_layout_v<StackSlot>, "Want to have a predictable 
 static_assert(std::is_trivial_v<StackSlot>, "Want to have no init/cpy overhead");
 
 using StackData = std::vector<StackSlot>;
+using SpilledVariables = std::map<SSACFG::ValueId, uint32_t>;
 std::string slotToString(StackSlot const& _slot);
 std::string stackToString(StackData const& _stackData);
 
@@ -273,10 +275,21 @@ public:
 		return Depth{static_cast<size_t>(std::distance(ranges::begin(rview), it))};
 	}
 
-	static bool constexpr canBeFreelyGenerated(Slot const& _slot)
+	bool canBeFreelyGenerated(Slot const& _slot) const
 	{
-		return _slot.isLiteralValueID() || _slot.isJunk() || _slot.isFunctionCallReturnLabel();
+		return
+			_slot.isLiteralValueID() ||
+			_slot.isJunk() ||
+			_slot.isFunctionCallReturnLabel() ||
+			(
+				_slot.isValueID() &&
+				m_spilledVariables &&
+				m_spilledVariables->contains(_slot.valueID())
+			);
 	}
+
+	void setSpilledVariables(SpilledVariables const* _spilledVariables) { m_spilledVariables = _spilledVariables; }
+	SpilledVariables const* spilledVariables() const noexcept { return m_spilledVariables; }
 
 	Slot const& operator[](Offset const& _index) const noexcept { return (*m_data)[_index.value]; }
 	auto begin() const { return ranges::begin(*m_data); }
@@ -305,6 +318,7 @@ public:
 private:
 	Data* m_data;
 	Callbacks m_callbacks;
+	SpilledVariables const* m_spilledVariables = nullptr;
 };
 
 }
