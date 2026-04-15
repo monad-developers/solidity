@@ -275,6 +275,29 @@ TypedValue convertType(TypedValue const& _value, Type const& _type)
 	}, _value.value);
 }
 
+TypedValue cleanupValue(rational const& _value, Type const& _type)
+{
+	if (_type.category() != Type::Category::Integer)
+		return convertType(_value, _type);
+
+	auto const* integerType = dynamic_cast<IntegerType const*>(&_type);
+	solAssert(integerType);
+
+	bigint integerValue = _value.numerator() / _value.denominator();
+
+	unsigned int numBits = integerType->numBits();
+	bigint mask = (bigint(1) << numBits) - 1;
+	bigint sign = bigint(1) << (numBits - 1);
+	// clean bits out of range
+	integerValue = integerValue & mask;
+
+	// extend sign if needed
+	if (integerType->isSigned() && (integerValue & sign))
+		integerValue = integerValue | ~mask;
+
+	return convertType(rational(integerValue), _type);
+}
+
 TypedValue constantToTypedValue(Type const& _type)
 {
 	if (_type.category() == Type::Category::RationalNumber)
@@ -411,7 +434,9 @@ void ConstantEvaluator::endVisit(BinaryOperation const& _operation)
 		std::get<rational>(right.value)
 	))
 	{
-		TypedValue convertedValue = convertType(*value, *resultType);
+		TypedValue convertedValue = TokenTraits::isShiftOp(_operation.getOperator()) ?
+			cleanupValue(*value, *resultType) :
+			convertType(*value, *resultType);
 		if (!convertedValue.type)
 			m_errorReporter.fatalTypeError(
 				2643_error,
