@@ -113,6 +113,7 @@ SemanticTest::SemanticTest(
 
 	m_allowNonExistingFunctions = m_reader.boolSetting("allowNonExistingFunctions", false);
 	m_testCaseWantsSSACFGRun = m_reader.boolSetting("compileViaSSACFG", false);
+	m_pageAwareStorage = m_reader.boolSetting("pageAwareStorage", false);
 	m_compiler.setExperimental(m_reader.boolSetting("experimental", false));
 
 	parseExpectations(m_reader.stream());

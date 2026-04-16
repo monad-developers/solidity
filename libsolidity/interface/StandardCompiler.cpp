@@ -450,7 +450,7 @@ std::optional<Json> checkAuxiliaryInputKeys(Json const& _input)
 
 std::optional<Json> checkSettingsKeys(Json const& _input)
 {
-	static std::set<std::string> keys{"debug", "evmVersion", "experimental", "eofVersion", "libraries", "metadata", "modelChecker", "optimizer", "outputSelection", "remappings", "stopAfter", "viaIR", "viaSSACFG"};
+	static std::set<std::string> keys{"debug", "evmVersion", "experimental", "eofVersion", "libraries", "metadata", "modelChecker", "optimizer", "outputSelection", "pageAwareStorage", "remappings", "stopAfter", "viaIR", "viaSSACFG"};
 	return checkKeys(_input, keys, "settings");
 }
 
@@ -861,6 +861,26 @@ std::variant<StandardCompiler::InputsAndSettings, Json> StandardCompiler::parseI
 					"\"settings.viaSSACFG\" requires compilation via IR."
 				);
 			ret.viaIR = true;
+		}
+	}
+
+	if (settings.contains("pageAwareStorage"))
+	{
+		if (!settings["pageAwareStorage"].is_boolean())
+			return formatFatalError(Error::Type::JSONError, "\"settings.pageAwareStorage\" must be a Boolean.");
+		ret.pageAwareStorage = settings["pageAwareStorage"].get<bool>();
+		if (ret.pageAwareStorage)
+		{
+			if (!ret.experimental)
+				return formatFatalError(
+					Error::Type::JSONError,
+					"\"settings.pageAwareStorage\" requires experimental mode to be enabled."
+				);
+			if (!ret.viaIR)
+				return formatFatalError(
+					Error::Type::JSONError,
+					"\"settings.pageAwareStorage\" requires \"settings.viaIR\" to be set to true."
+				);
 		}
 	}
 
@@ -1430,6 +1450,7 @@ Json StandardCompiler::compileSolidity(StandardCompiler::InputsAndSettings _inpu
 		compilerStack.addSMTLib2Response(smtLib2Response.first, smtLib2Response.second);
 	compilerStack.setViaIR(_inputsAndSettings.viaIR);
 	compilerStack.setViaSSACFG(_inputsAndSettings.viaSSACFG);
+	compilerStack.setPageAwareStorage(_inputsAndSettings.pageAwareStorage);
 	compilerStack.setEVMVersion(_inputsAndSettings.evmVersion);
 	compilerStack.setEOFVersion(_inputsAndSettings.eofVersion);
 	compilerStack.setRemappings(std::move(_inputsAndSettings.remappings));

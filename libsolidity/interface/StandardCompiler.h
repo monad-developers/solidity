@@ -90,6 +90,7 @@ private:
 		ModelCheckerSettings modelCheckerSettings = ModelCheckerSettings{};
 		bool viaIR = false;
 		bool viaSSACFG = false;
+		bool pageAwareStorage = false;
 		bool experimental = false;
 	};
 

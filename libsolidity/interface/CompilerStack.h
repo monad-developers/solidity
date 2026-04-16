@@ -227,6 +227,10 @@ public:
 	/// Must be set before compilation.
 	void setViaSSACFG(bool _viaSSACFG);
 
+	/// Enables page-aware storage layout for dynamic arrays and mappings (MIP-8).
+	/// Must be set before compilation. Requires viaIR and experimental mode.
+	void setPageAwareStorage(bool _pageAwareStorage);
+
 	/// Sets the experimental toggle to allow usage of experimental features.
 	void setExperimental(bool _experimental);
 
@@ -615,6 +619,7 @@ private:
 	State m_stopAfter = State::CompilationSuccessful;
 	bool m_viaIR = false;
 	bool m_viaSSACFG = false;
+	bool m_pageAwareStorage = false;
 	bool m_experimental = false;
 	langutil::EVMVersion m_evmVersion;
 	std::optional<uint8_t> m_eofVersion;

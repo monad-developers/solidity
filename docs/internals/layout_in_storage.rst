@@ -252,6 +252,51 @@ by checking if the lowest bit is set: short (not set) and long (set).
   Handling invalidly encoded slots is currently not supported but may be added in the future.
   If you are compiling via IR, reading an invalidly encoded slot results in a ``Panic(0x22)`` error.
 
+.. _page-aware-storage:
+
+Page-Aware Storage Layout (Experimental)
+-----------------------------------------
+
+.. note::
+   This feature is experimental and requires both ``experimental: true`` and ``viaIR: true``
+   in the compiler settings. It is designed for EVM environments that implement page-based
+   storage (such as `MIP-8 <https://mips.monad.xyz/MIPS/MIP-8>`_), where storage is organized
+   into 128-slot (4096-byte) pages. Once any slot on a page is accessed, all subsequent
+   reads and writes to that page are warm (cheap).
+
+When ``pageAwareStorage`` is enabled, the compiler aligns dynamically-sized array data and
+mapping value slots to 128-slot page boundaries. This co-locates related data on the same
+page, reducing cold storage access costs.
+
+**Dynamic arrays** (excluding ``bytes`` and ``string``):
+The standard layout stores the array length at slot ``p`` and data starting at ``keccak256(p)``,
+which land on different pages. With page-aware layout, the array base is page-aligned:
+
+- ``base = keccak256(p) & ~0x7F`` (clear the low 7 bits)
+- ``base + 0``: array length
+- ``base + 1``: element 0
+- ``base + i + 1``: element ``i``
+
+The first 126 elements and the length share one page, requiring only a single cold access
+for typical operations (push, pop, index, iteration). Beyond 126 elements, the array
+naturally spills into subsequent pages.
+
+**Mappings**:
+The standard layout computes the value slot as ``keccak256(h(k) . p)``. With page-aware layout,
+the result is page-aligned: ``keccak256(h(k) . p) & ~0x7F``. For mapping values that are
+structs with multiple members, this ensures all members reside on the same page (for structs
+with up to 128 slots), avoiding page boundary straddling.
+
+The page alignment reduces the effective storage key space from 2\ :sup:`256` to 2\ :sup:`249`,
+which has a birthday-bound collision probability at approximately 2\ :sup:`124.5` entries —
+far beyond any practical use.
+
+.. warning::
+   Page-aware storage layout produces different storage slot addresses than the standard layout.
+   Contracts compiled with this option are **not storage-compatible** with contracts compiled
+   without it. Do not enable this option when upgrading proxy implementations that were
+   originally compiled with the standard layout.
+
 JSON Output
 ===========
 
@@ -307,6 +352,8 @@ where
   - ``mapping``: Keccak-256 hash-based method (see :ref:`above <storage-hashed-encoding>`).
   - ``dynamic_array``: Keccak-256 hash-based method (see :ref:`above <storage-hashed-encoding>`).
   - ``bytes``: single slot or Keccak-256 hash-based depending on the data size (see :ref:`above <bytes-and-string>`).
+  - ``page_aware_mapping``: Page-aligned Keccak-256 method (see :ref:`above <page-aware-storage>`). Only with ``pageAwareStorage`` enabled.
+  - ``page_aware_dynamic_array``: Page-aligned Keccak-256 method (see :ref:`above <page-aware-storage>`). Only with ``pageAwareStorage`` enabled.
 
 - ``label`` is the canonical type name.
 - ``numberOfBytes`` is the number of used bytes (as a decimal string).

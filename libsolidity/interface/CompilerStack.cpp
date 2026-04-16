@@ -241,6 +241,12 @@ void CompilerStack::setViaSSACFG(bool _viaSSACFG)
 	m_viaSSACFG = _viaSSACFG;
 }
 
+void CompilerStack::setPageAwareStorage(bool _pageAwareStorage)
+{
+	solAssert(m_stackState < CompilationSuccessful, "Must set page-aware storage before compilation.");
+	m_pageAwareStorage = _pageAwareStorage;
+}
+
 void CompilerStack::setEVMVersion(langutil::EVMVersion _version)
 {
 	solAssert(m_stackState < ParsedAndImported, "Must set EVM version before parsing.");
@@ -332,6 +338,7 @@ void CompilerStack::reset(bool _keepSettings)
 		m_libraries.clear();
 		m_viaIR = false;
 		m_viaSSACFG = false;
+		m_pageAwareStorage = false;
 		m_evmVersion = langutil::EVMVersion();
 		m_eofVersion.reset();
 		m_modelCheckerSettings = ModelCheckerSettings{};
@@ -782,6 +789,8 @@ bool CompilerStack::compile(State _stopAfter)
 	m_stopAfter = _stopAfter;
 
 	solAssert(!m_viaSSACFG || m_experimental, "SSA CFG code generation is an experimental feature. It requires experimental mode to be enabled.");
+	solAssert(!m_pageAwareStorage || m_experimental, "Page-aware storage layout is an experimental feature. It requires experimental mode to be enabled.");
+	solAssert(!m_pageAwareStorage || m_viaIR, "Page-aware storage layout requires compilation via IR.");
 
 	if (m_stackState < AnalysisSuccessful)
 		if (!parseAndAnalyze(_stopAfter))
@@ -1149,7 +1158,7 @@ Json const& CompilerStack::storageLayout(Contract const& _contract) const
 	solAssert(_contract.contract);
 	solUnimplementedAssert(!isExperimentalSolidity());
 
-	return _contract.storageLayout.init([&]{ return StorageLayout().generate(*_contract.contract, DataLocation::Storage); });
+	return _contract.storageLayout.init([&]{ return StorageLayout(m_pageAwareStorage).generate(*_contract.contract, DataLocation::Storage); });
 }
 
 Json const& CompilerStack::transientStorageLayout(std::string const& _contractName) const
@@ -1646,7 +1655,8 @@ void CompilerStack::generateIR(ContractDefinition const& _contract, bool _unopti
 			sourceIndices(),
 			m_debugInfoSelection,
 			this,
-			m_optimiserSettings
+			m_optimiserSettings,
+			m_pageAwareStorage
 		);
 		compiledContract.yulIR = generator.run(
 			_contract,
@@ -1844,6 +1854,8 @@ std::string CompilerStack::createMetadata(Contract const& _contract, bool _forIR
 		meta["settings"]["eofVersion"] = *m_eofVersion;
 	if (m_viaSSACFG)
 		meta["settings"]["viaSSACFG"] = m_viaSSACFG;
+	if (m_pageAwareStorage)
+		meta["settings"]["pageAwareStorage"] = m_pageAwareStorage;
 	meta["settings"]["compilationTarget"][_contract.contract->sourceUnitName()] =
 		*_contract.contract->annotation().canonicalName;
 

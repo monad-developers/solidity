@@ -1314,10 +1314,29 @@ std::string YulUtilFunctions::erc7201()
 	});
 }
 
+std::string YulUtilFunctions::pageAlignedBaseFunction()
+{
+	std::string functionName = "page_aligned_base";
+	return m_functionCollector.createFunction(functionName, [&]() {
+		return Whiskers(R"(
+			function <functionName>(slot) -> base {
+				mstore(0, slot)
+				base := and(keccak256(0, 0x20), not(0x7f))
+			}
+		)")
+		("functionName", functionName)
+		.render();
+	});
+}
+
 std::string YulUtilFunctions::arrayLengthFunction(ArrayType const& _type)
 {
 	std::string functionName = "array_length_" + _type.identifier();
 	return m_functionCollector.createFunction(functionName, [&]() {
+		bool pageAware = m_pageAwareStorage
+			&& _type.isDynamicallySized()
+			&& _type.location() == DataLocation::Storage
+			&& !_type.isByteArrayOrString();
 		Whiskers w(R"(
 			function <functionName>(value<?dynamic><?calldata>, len</calldata></dynamic>) -> length {
 				<?dynamic>
@@ -1325,10 +1344,14 @@ std::string YulUtilFunctions::arrayLengthFunction(ArrayType const& _type)
 						length := mload(value)
 					</memory>
 					<?storage>
-						length := sload(value)
-						<?byteArray>
-							length := <extractByteArrayLength>(length)
-						</byteArray>
+						<?pageAware>
+							length := sload(<pageAlignedBase>(value))
+						<!pageAware>
+							length := sload(value)
+							<?byteArray>
+								length := <extractByteArrayLength>(length)
+							</byteArray>
+						</pageAware>
 					</storage>
 					<?calldata>
 						length := len
@@ -1345,7 +1368,10 @@ std::string YulUtilFunctions::arrayLengthFunction(ArrayType const& _type)
 		w("memory", _type.location() == DataLocation::Memory);
 		w("storage", _type.location() == DataLocation::Storage);
 		w("calldata", _type.location() == DataLocation::CallData);
-		if (_type.location() == DataLocation::Storage)
+		w("pageAware", pageAware);
+		if (pageAware)
+			w("pageAlignedBase", pageAlignedBaseFunction());
+		if (_type.location() == DataLocation::Storage && !pageAware)
 		{
 			w("byteArray", _type.isByteArrayOrString());
 			if (_type.isByteArrayOrString())
@@ -1387,6 +1413,10 @@ std::string YulUtilFunctions::resizeArrayFunction(ArrayType const& _type)
 	if (_type.isByteArrayOrString())
 		return resizeDynamicByteArrayFunction(_type);
 
+	bool pageAware = m_pageAwareStorage
+		&& _type.isDynamicallySized()
+		&& !_type.isByteArrayOrString();
+
 	std::string functionName = "resize_array_" + _type.identifier();
 	return m_functionCollector.createFunction(functionName, [&]() {
 		Whiskers templ(R"(
@@ -1399,7 +1429,11 @@ std::string YulUtilFunctions::resizeArrayFunction(ArrayType const& _type)
 
 				<?isDynamic>
 					// Store new length
-					sstore(array, newLen)
+					<?pageAware>
+						sstore(<pageAlignedBase>(array), newLen)
+					<!pageAware>
+						sstore(array, newLen)
+					</pageAware>
 				</isDynamic>
 
 				<?needsClearing>
@@ -1411,6 +1445,9 @@ std::string YulUtilFunctions::resizeArrayFunction(ArrayType const& _type)
 			templ("panic", panicFunction(util::PanicCode::ResourceError));
 			templ("fetchLength", arrayLengthFunction(_type));
 			templ("isDynamic", _type.isDynamicallySized());
+			templ("pageAware", pageAware);
+			if (pageAware)
+				templ("pageAlignedBase", pageAlignedBaseFunction());
 			bool isMappingBase = _type.baseType()->category() == Type::Category::Mapping;
 			templ("needsClearing", !isMappingBase);
 			if (!isMappingBase)
@@ -1659,6 +1696,8 @@ std::string YulUtilFunctions::storageArrayPopFunction(ArrayType const& _type)
 	if (_type.isByteArrayOrString())
 		return storageByteArrayPopFunction(_type);
 
+	bool pageAware = m_pageAwareStorage && !_type.isByteArrayOrString();
+
 	std::string functionName = "array_pop_" + _type.identifier();
 	return m_functionCollector.createFunction(functionName, [&]() {
 		return Whiskers(R"(
@@ -1668,7 +1707,11 @@ std::string YulUtilFunctions::storageArrayPopFunction(ArrayType const& _type)
 				let newLen := sub(oldLen, 1)
 				let slot, offset := <indexAccess>(array, newLen)
 				<?+setToZero><setToZero>(slot, offset)</+setToZero>
-				sstore(array, newLen)
+				<?pageAware>
+					sstore(<pageAlignedBase>(array), newLen)
+				<!pageAware>
+					sstore(array, newLen)
+				</pageAware>
 			})")
 			("functionName", functionName)
 			("panic", panicFunction(PanicCode::EmptyArrayPop))
@@ -1678,6 +1721,8 @@ std::string YulUtilFunctions::storageArrayPopFunction(ArrayType const& _type)
 				"setToZero",
 				_type.baseType()->category() != Type::Category::Mapping ? storageSetToZeroFunction(*_type.baseType(), VariableDeclaration::Location::Unspecified) : ""
 			)
+			("pageAware", pageAware)
+			("pageAlignedBase", pageAware ? pageAlignedBaseFunction() : "")
 			.render();
 	});
 }
@@ -1735,6 +1780,8 @@ std::string YulUtilFunctions::storageArrayPushFunction(ArrayType const& _type, T
 	else if (_fromType->isValueType())
 		solUnimplementedAssert(*_fromType == *_type.baseType());
 
+	bool pageAware = m_pageAwareStorage && !_type.isByteArrayOrString();
+
 	std::string functionName =
 		std::string{"array_push_from_"} +
 		_fromType->identifier() +
@@ -1776,9 +1823,16 @@ std::string YulUtilFunctions::storageArrayPushFunction(ArrayType const& _type, T
 						<storeValue>(slot, offset <values>)
 					}
 				<!isByteArrayOrString>
-					let oldLen := sload(array)
-					if iszero(lt(oldLen, <maxArrayLength>)) { <panic>() }
-					sstore(array, add(oldLen, 1))
+					<?pageAware>
+						let lenSlot := <pageAlignedBase>(array)
+						let oldLen := sload(lenSlot)
+						if iszero(lt(oldLen, <maxArrayLength>)) { <panic>() }
+						sstore(lenSlot, add(oldLen, 1))
+					<!pageAware>
+						let oldLen := sload(array)
+						if iszero(lt(oldLen, <maxArrayLength>)) { <panic>() }
+						sstore(array, add(oldLen, 1))
+					</pageAware>
 					let slot, offset := <indexAccess>(array, oldLen)
 					<storeValue>(slot, offset <values>)
 				</isByteArrayOrString>
@@ -1793,6 +1847,8 @@ std::string YulUtilFunctions::storageArrayPushFunction(ArrayType const& _type, T
 			("storeValue", updateStorageValueFunction(*_fromType, *_type.baseType(), VariableDeclaration::Location::Unspecified))
 			("maxArrayLength", (u256(1) << 64).str())
 			("shl", shiftLeftFunctionDynamic())
+			("pageAware", pageAware)
+			("pageAlignedBase", pageAware ? pageAlignedBaseFunction() : "")
 			.render();
 	});
 }
@@ -1802,6 +1858,8 @@ std::string YulUtilFunctions::storageArrayPushZeroFunction(ArrayType const& _typ
 	solAssert(_type.location() == DataLocation::Storage, "");
 	solAssert(_type.isDynamicallySized(), "");
 	solUnimplementedAssert(_type.baseType()->storageBytes() <= 32, "Base type is not yet implemented.");
+
+	bool pageAware = m_pageAwareStorage && !_type.isByteArrayOrString();
 
 	std::string functionName = "array_push_zero_" + _type.identifier();
 	return m_functionCollector.createFunction(functionName, [&]() {
@@ -1814,7 +1872,11 @@ std::string YulUtilFunctions::storageArrayPushZeroFunction(ArrayType const& _typ
 				<!isBytes>
 					let oldLen := <fetchLength>(array)
 					if iszero(lt(oldLen, <maxArrayLength>)) { <panic>() }
-					sstore(array, add(oldLen, 1))
+					<?pageAware>
+						sstore(<pageAlignedBase>(array), add(oldLen, 1))
+					<!pageAware>
+						sstore(array, add(oldLen, 1))
+					</pageAware>
 				</isBytes>
 				slot, offset := <indexAccess>(array, oldLen)
 			})")
@@ -1826,6 +1888,8 @@ std::string YulUtilFunctions::storageArrayPushZeroFunction(ArrayType const& _typ
 			("fetchLength", arrayLengthFunction(_type))
 			("indexAccess", storageArrayIndexAccessFunction(_type))
 			("maxArrayLength", (u256(1) << 64).str())
+			("pageAware", pageAware)
+			("pageAlignedBase", pageAware ? pageAlignedBaseFunction() : "")
 			.render();
 	});
 }
@@ -2397,6 +2461,10 @@ std::string YulUtilFunctions::arrayDataAreaFunction(ArrayType const& _type)
 		// points to the data area.
 		// This might change, if calldata arrays are stored in a single
 		// stack slot at some point.
+		bool pageAware = m_pageAwareStorage
+			&& _type.isDynamicallySized()
+			&& _type.location() == DataLocation::Storage
+			&& !_type.isByteArrayOrString();
 		return Whiskers(R"(
 			function <functionName>(ptr) -> data {
 				data := ptr
@@ -2405,8 +2473,12 @@ std::string YulUtilFunctions::arrayDataAreaFunction(ArrayType const& _type)
 						data := add(ptr, 0x20)
 					</memory>
 					<?storage>
-						mstore(0, ptr)
-						data := keccak256(0, 0x20)
+						<?pageAware>
+							data := add(<pageAlignedBase>(ptr), 1)
+						<!pageAware>
+							mstore(0, ptr)
+							data := keccak256(0, 0x20)
+						</pageAware>
 					</storage>
 				</dynamic>
 			}
@@ -2415,6 +2487,8 @@ std::string YulUtilFunctions::arrayDataAreaFunction(ArrayType const& _type)
 		("dynamic", _type.isDynamicallySized())
 		("memory", _type.location() == DataLocation::Memory)
 		("storage", _type.location() == DataLocation::Storage)
+		("pageAware", pageAware)
+		("pageAlignedBase", pageAware ? pageAlignedBaseFunction() : "")
 		.render();
 	});
 }
@@ -2744,6 +2818,9 @@ std::string YulUtilFunctions::mappingIndexAccessFunction(MappingType const& _map
 			return Whiskers(R"(
 				function <functionName>(slot <?+key>,</+key> <key>) -> dataSlot {
 					dataSlot := <hash>(<key> <?+key>,</+key> slot)
+					<?pageAware>
+						dataSlot := and(dataSlot, not(0x7f))
+					</pageAware>
 				}
 			)")
 			("functionName", functionName)
@@ -2752,6 +2829,7 @@ std::string YulUtilFunctions::mappingIndexAccessFunction(MappingType const& _map
 				{&_keyType, TypeProvider::uint256()},
 				{_mappingType.keyType(), TypeProvider::uint256()}
 			))
+			("pageAware", m_pageAwareStorage)
 			.render();
 		else
 		{
@@ -2763,6 +2841,9 @@ std::string YulUtilFunctions::mappingIndexAccessFunction(MappingType const& _map
 					mstore(0, <convertedKey>)
 					mstore(0x20, slot)
 					dataSlot := keccak256(0, 0x40)
+					<?pageAware>
+						dataSlot := and(dataSlot, not(0x7f))
+					</pageAware>
 				}
 			)");
 			templ("functionName", functionName);
@@ -2771,6 +2852,7 @@ std::string YulUtilFunctions::mappingIndexAccessFunction(MappingType const& _map
 				templ("convertedKey", conversionFunction(_keyType, *_mappingType.keyType()) + "()");
 			else
 				templ("convertedKey", conversionFunction(_keyType, *_mappingType.keyType()) + "(key)");
+			templ("pageAware", m_pageAwareStorage);
 			return templ.render();
 		}
 	});

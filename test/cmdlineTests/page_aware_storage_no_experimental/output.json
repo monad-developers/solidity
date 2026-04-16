@@ -1,0 +1,11 @@
+{
+    "errors": [
+        {
+            "component": "general",
+            "formattedMessage": "\"settings.pageAwareStorage\" requires experimental mode to be enabled.",
+            "message": "\"settings.pageAwareStorage\" requires experimental mode to be enabled.",
+            "severity": "error",
+            "type": "JSONError"
+        }
+    ]
+}

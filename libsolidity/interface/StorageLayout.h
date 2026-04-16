@@ -31,6 +31,10 @@ namespace solidity::frontend
 class StorageLayout
 {
 public:
+	explicit StorageLayout(bool _pageAwareStorage = false):
+		m_pageAwareStorage(_pageAwareStorage)
+	{}
+
 	/// Generates the storage layout of the contract
 	/// @param _contractDef The contract definition
 	/// @param _location The location (storage or transient storage) for which to generate the layout
@@ -51,6 +55,9 @@ private:
 
 	/// Current analyzed contract
 	ContractDefinition const* m_contract = nullptr;
+
+	/// Whether page-aware storage layout (MIP-8) is enabled
+	bool m_pageAwareStorage = false;
 };
 
 }

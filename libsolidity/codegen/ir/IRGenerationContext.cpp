@@ -224,7 +224,7 @@ void IRGenerationContext::internalFunctionCalledThroughDispatch(YulArity const& 
 
 YulUtilFunctions IRGenerationContext::utils()
 {
-	return YulUtilFunctions(m_evmVersion, m_eofVersion, m_revertStrings, m_functions);
+	return YulUtilFunctions(m_evmVersion, m_eofVersion, m_revertStrings, m_functions, m_pageAwareStorage);
 }
 
 ABIFunctions IRGenerationContext::abiFunctions()

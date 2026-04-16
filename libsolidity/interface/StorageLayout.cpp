@@ -91,7 +91,7 @@ void StorageLayout::generate(Type const* _type)
 		typeInfo["value"] = typeKeyName(mappingType->valueType());
 		generate(mappingType->keyType());
 		generate(mappingType->valueType());
-		typeInfo["encoding"] = "mapping";
+		typeInfo["encoding"] = m_pageAwareStorage ? "page_aware_mapping" : "mapping";
 	}
 	else if (auto arrayType = dynamic_cast<ArrayType const*>(_type))
 	{
@@ -101,7 +101,10 @@ void StorageLayout::generate(Type const* _type)
 		{
 			typeInfo["base"] = typeKeyName(arrayType->baseType());
 			generate(arrayType->baseType());
-			typeInfo["encoding"] = arrayType->isDynamicallySized() ? "dynamic_array" : "inplace";
+			if (arrayType->isDynamicallySized())
+				typeInfo["encoding"] = m_pageAwareStorage ? "page_aware_dynamic_array" : "dynamic_array";
+			else
+				typeInfo["encoding"] = "inplace";
 		}
 	}
 	else

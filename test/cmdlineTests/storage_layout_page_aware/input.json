@@ -1,0 +1,18 @@
+{
+	"language": "Solidity",
+	"sources": {
+		"fileA": {
+			"content": "//SPDX-License-Identifier: GPL-3.0\npragma solidity >=0.0;\ncontract A { uint256[] arr; mapping(uint256 => uint256) map; }"
+		}
+	},
+	"settings": {
+		"viaIR": true,
+		"experimental": true,
+		"pageAwareStorage": true,
+		"outputSelection": {
+			"fileA": {
+				"A": [ "storageLayout" ]
+			}
+		}
+	}
+}

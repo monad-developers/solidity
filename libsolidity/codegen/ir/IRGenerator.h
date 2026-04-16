@@ -53,7 +53,8 @@ public:
 		std::map<std::string, unsigned> _sourceIndices,
 		langutil::DebugInfoSelection const& _debugInfoSelection,
 		langutil::CharStreamProvider const* _soliditySourceProvider,
-		OptimiserSettings& _optimiserSettings
+		OptimiserSettings& _optimiserSettings,
+		bool _pageAwareStorage = false
 	):
 		m_evmVersion(_evmVersion),
 		m_eofVersion(_eofVersion),
@@ -64,9 +65,10 @@ public:
 			_revertStrings,
 			std::move(_sourceIndices),
 			_debugInfoSelection,
-			_soliditySourceProvider
+			_soliditySourceProvider,
+			_pageAwareStorage
 		),
-		m_utils(_evmVersion, _eofVersion, m_context.revertStrings(), m_context.functionCollector()),
+		m_utils(_evmVersion, _eofVersion, m_context.revertStrings(), m_context.functionCollector(), _pageAwareStorage),
 		m_optimiserSettings(_optimiserSettings)
 	{}
 

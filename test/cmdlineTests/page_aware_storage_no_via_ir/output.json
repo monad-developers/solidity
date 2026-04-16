@@ -1,0 +1,11 @@
+{
+    "errors": [
+        {
+            "component": "general",
+            "formattedMessage": "\"settings.pageAwareStorage\" requires \"settings.viaIR\" to be set to true.",
+            "message": "\"settings.pageAwareStorage\" requires \"settings.viaIR\" to be set to true.",
+            "severity": "error",
+            "type": "JSONError"
+        }
+    ]
+}

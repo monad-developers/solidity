@@ -54,12 +54,14 @@ public:
 		langutil::EVMVersion _evmVersion,
 		std::optional<uint8_t> _eofVersion,
 		RevertStrings _revertStrings,
-		MultiUseYulFunctionCollector& _functionCollector
+		MultiUseYulFunctionCollector& _functionCollector,
+		bool _pageAwareStorage = false
 	):
 		m_evmVersion(_evmVersion),
 		m_eofVersion(_eofVersion),
 		m_revertStrings(_revertStrings),
-		m_functionCollector(_functionCollector)
+		m_functionCollector(_functionCollector),
+		m_pageAwareStorage(_pageAwareStorage)
 	{}
 
 	/// @returns the name of a function that returns its argument.
@@ -574,6 +576,11 @@ public:
 	/// Signature: (namespaceIDDataPtr, namespaceIDLength) -> slot
 	std::string erc7201();
 
+	/// @returns the name of a function that computes a page-aligned base slot (MIP-8).
+	/// Clears the low 7 bits of keccak256(slot) to align to 128-word page boundaries.
+	/// Signature: (slot) -> base
+	std::string pageAlignedBaseFunction();
+
 private:
 	/// @returns the name of a function that copies a struct from calldata or memory to storage
 	/// signature: (slot, value) ->
@@ -656,6 +663,7 @@ private:
 	std::optional<uint8_t> m_eofVersion;
 	RevertStrings m_revertStrings;
 	MultiUseYulFunctionCollector& m_functionCollector;
+	bool m_pageAwareStorage = false;
 };
 
 }
